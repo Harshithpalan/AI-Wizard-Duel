@@ -1,0 +1,977 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>🧙 Wizard Duel</title>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;700;900&family=Crimson+Pro:ital,wght@0,300;0,400;1,300;1,400&display=swap');
+
+:root{
+  --void:    #08060f;
+  --arcane:  #100d1a;
+  --slate:   #1e1828;
+  --gold:    #c9a227;
+  --gold-dim:#4a3a0e;
+  --ember:   #e84b1a;
+  --violet:  #7c3aed;
+  --lightning:#e8f0ff;
+  --sapphire:#1a6fe8;
+  --dim:     #4a4060;
+  --mist:    #c8c0dc;
+}
+
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html,body{
+  width:100%;height:100%;
+  background:var(--void);
+  color:var(--mist);
+  font-family:'Crimson Pro',Georgia,serif;
+  overflow:hidden;
+}
+
+/* ── ARENA ── */
+#arena{
+  position:fixed;inset:0;
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  grid-template-rows:1fr auto;
+}
+
+/* ── WIZARD PANES ── */
+.wizard-pane{
+  position:relative;
+  overflow:hidden;
+  background:#000;
+}
+.wizard-pane::after{
+  content:'';
+  position:absolute;inset:0;
+  background:radial-gradient(ellipse 70% 80% at 50% 120%,rgba(124,58,237,.18) 0%,transparent 70%);
+  pointer-events:none;z-index:2;
+}
+
+.pane-video{
+  width:100%;height:100%;
+  object-fit:cover;
+  display:block;
+  opacity:.82;
+}
+#videoLeft{ transform:scaleX(-1); }
+#videoRight{ transform:scaleX(-1); }
+
+/* Arcane circle canvas — sits over video, IS the charge UI */
+.arcane-canvas{
+  position:absolute;inset:0;
+  width:100%;height:100%;
+  pointer-events:none;z-index:3;
+}
+
+/* HP bar */
+.hp-bar-wrap{
+  position:absolute;top:16px;left:50%;transform:translateX(-50%);
+  z-index:6;width:70%;max-width:280px;
+}
+.hp-label{
+  font-family:'Cinzel',serif;font-size:10px;letter-spacing:.18em;
+  color:var(--gold);text-align:center;margin-bottom:5px;
+  text-transform:uppercase;
+}
+.hp-track{
+  height:6px;background:rgba(255,255,255,.07);
+  border-radius:3px;overflow:hidden;
+}
+.hp-fill{
+  height:100%;border-radius:3px;
+  background:linear-gradient(90deg,var(--ember),var(--gold));
+  transition:width .4s ease;
+}
+
+/* Wizard name */
+.wizard-name{
+  position:absolute;bottom:14px;left:50%;transform:translateX(-50%);
+  z-index:6;
+  font-family:'Cinzel',serif;font-size:13px;letter-spacing:.14em;
+  color:var(--gold);
+  text-shadow:0 0 18px rgba(201,162,39,.5);
+  white-space:nowrap;
+}
+
+/* Gesture badge */
+.gesture-badge{
+  position:absolute;top:16px;right:14px;
+  z-index:6;
+  font-family:'Crimson Pro',serif;font-size:13px;font-style:italic;
+  color:rgba(200,192,220,.6);
+  transition:all .2s;
+}
+.gesture-badge.active{
+  color:var(--gold);font-size:15px;font-style:normal;
+  text-shadow:0 0 14px rgba(201,162,39,.6);
+}
+
+/* ── CENTRE DIVIDER ── */
+#divider{
+  position:fixed;left:50%;top:0;bottom:0;
+  width:2px;
+  background:linear-gradient(180deg,transparent,rgba(201,162,39,.35) 20%,rgba(201,162,39,.35) 80%,transparent);
+  z-index:15;
+  transform:translateX(-50%);
+}
+#divider::before,#divider::after{
+  content:'⟡';
+  position:absolute;left:50%;transform:translateX(-50%);
+  font-size:18px;color:var(--gold);opacity:.6;
+}
+#divider::before{top:18%;} #divider::after{bottom:18%;}
+
+/* VS badge center top */
+#vsBadge{
+  position:fixed;top:14px;left:50%;transform:translateX(-50%);
+  z-index:20;
+  font-family:'Cinzel',serif;font-size:11px;letter-spacing:.22em;
+  color:rgba(201,162,39,.55);
+  text-transform:uppercase;
+}
+
+/* ── SPELL CODEX (bottom strip) ── */
+#codex{
+  grid-column:1/-1;
+  background:var(--arcane);
+  border-top:1px solid rgba(201,162,39,.12);
+  display:flex;align-items:center;justify-content:center;
+  gap:32px;padding:10px 24px;
+  z-index:10;
+}
+.codex-spell{
+  display:flex;align-items:center;gap:10px;
+  padding:6px 16px;border-radius:6px;
+  border:1px solid rgba(255,255,255,.06);
+  transition:all .2s;
+}
+.codex-spell.active-spell{
+  border-color:rgba(201,162,39,.4);
+  background:rgba(201,162,39,.06);
+}
+.cs-icon{font-size:20px;}
+.cs-body{}
+.cs-name{
+  font-family:'Cinzel',serif;font-size:11px;letter-spacing:.12em;
+  color:var(--gold);text-transform:uppercase;
+}
+.cs-gesture{
+  font-family:'Crimson Pro',serif;font-style:italic;
+  font-size:12px;color:var(--dim);
+}
+
+/* ── PROJECTILE CANVAS ── */
+#spellCanvas{
+  position:fixed;inset:0;
+  width:100%;height:100%;
+  pointer-events:none;z-index:12;
+}
+
+/* ── IMPACT FLASH ── */
+#impactFlash{
+  position:fixed;inset:0;pointer-events:none;z-index:14;
+  opacity:0;transition:opacity .1s;
+  background:radial-gradient(ellipse at 50% 50%,rgba(232,75,26,.35) 0%,transparent 65%);
+}
+
+/* ── SCREEN OVERLAYS ── */
+.overlay{
+  position:fixed;inset:0;z-index:30;
+  background:rgba(8,6,15,.92);
+  backdrop-filter:blur(8px);
+  display:flex;flex-direction:column;
+  align-items:center;justify-content:center;
+  gap:22px;
+}
+.overlay.hidden{display:none;}
+
+#titleScreen .ot{
+  font-family:'Cinzel',serif;font-size:clamp(40px,7vw,80px);font-weight:900;
+  color:var(--gold);letter-spacing:.06em;
+  text-shadow:0 0 60px rgba(201,162,39,.4);
+  text-align:center;line-height:1.1;
+}
+.ot-sub{
+  font-family:'Crimson Pro',serif;font-size:17px;font-style:italic;
+  color:var(--mist);opacity:.6;letter-spacing:.04em;text-align:center;
+}
+.spell-grid{
+  display:grid;grid-template-columns:repeat(3,1fr);
+  gap:14px;width:min(520px,90vw);
+}
+.spell-card{
+  background:var(--slate);border:1px solid rgba(201,162,39,.14);
+  border-radius:10px;padding:16px 14px;text-align:center;
+}
+.sc-emoji{font-size:28px;margin-bottom:8px;}
+.sc-name{
+  font-family:'Cinzel',serif;font-size:12px;letter-spacing:.12em;
+  color:var(--gold);text-transform:uppercase;margin-bottom:4px;
+}
+.sc-desc{
+  font-family:'Crimson Pro',serif;font-style:italic;
+  font-size:12px;color:var(--dim);line-height:1.4;
+}
+
+.duel-btn{
+  font-family:'Cinzel',serif;font-size:14px;font-weight:700;
+  letter-spacing:.18em;text-transform:uppercase;
+  background:linear-gradient(135deg,var(--gold),#a07a18);
+  color:var(--void);border:none;border-radius:8px;
+  padding:14px 44px;cursor:pointer;
+  box-shadow:0 0 40px rgba(201,162,39,.25);
+  transition:filter .15s;
+}
+.duel-btn:hover{filter:brightness(1.1);}
+
+#loadBar{width:200px;height:1px;background:rgba(255,255,255,.07);}
+#loadFill{height:1px;width:0%;background:var(--gold);transition:width .35s;}
+#loadMsg{
+  font-family:'Crimson Pro',serif;font-style:italic;
+  font-size:13px;color:var(--dim);letter-spacing:.06em;
+}
+
+/* Win screen */
+#winScreen .ow{
+  font-family:'Cinzel',serif;font-size:clamp(32px,6vw,64px);font-weight:900;
+  color:var(--gold);text-align:center;line-height:1.15;
+}
+.win-detail{
+  font-family:'Crimson Pro',serif;font-style:italic;
+  font-size:16px;color:var(--mist);opacity:.65;text-align:center;
+}
+
+/* AI opponent label */
+#aiLabel{
+  position:fixed;top:14px;right:14px;z-index:20;
+  font-family:'Crimson Pro',serif;font-style:italic;
+  font-size:11px;color:rgba(124,58,237,.6);letter-spacing:.08em;
+}
+</style>
+</head>
+<body>
+
+<!-- Divider & VS -->
+<div id="divider"></div>
+<div id="vsBadge">⚔ Duel ⚔</div>
+<div id="aiLabel">AI opponent</div>
+
+<!-- Arena grid -->
+<div id="arena">
+  <!-- Left: Player wizard -->
+  <div class="wizard-pane" id="paneLeft">
+    <video id="videoLeft" autoplay muted playsinline class="pane-video"></video>
+    <canvas class="arcane-canvas" id="circleLeft"></canvas>
+    <div class="hp-bar-wrap">
+      <div class="hp-label">HP</div>
+      <div class="hp-track"><div class="hp-fill" id="hpLeft" style="width:100%"></div></div>
+    </div>
+    <div class="wizard-name" id="nameLeft">You</div>
+    <div class="gesture-badge" id="badgeLeft">raise your hand</div>
+  </div>
+
+  <!-- Right: AI / opponent wizard -->
+  <div class="wizard-pane" id="paneRight">
+    <canvas class="arcane-canvas" id="circleRight" style="background:#05030c;"></canvas>
+    <div class="hp-bar-wrap">
+      <div class="hp-label">HP</div>
+      <div class="hp-track"><div class="hp-fill" id="hpRight" style="width:100%"></div></div>
+    </div>
+    <div class="wizard-name" id="nameRight">Malachar</div>
+    <div class="gesture-badge" id="badgeRight">…</div>
+  </div>
+
+  <!-- Codex -->
+  <div id="codex">
+    <div class="codex-spell" id="cFireball">
+      <span class="cs-icon">🔥</span>
+      <div class="cs-body">
+        <div class="cs-name">Fireball</div>
+        <div class="cs-gesture">Fist thrust forward</div>
+      </div>
+    </div>
+    <div class="codex-spell" id="cShield">
+      <span class="cs-icon">🛡</span>
+      <div class="cs-body">
+        <div class="cs-name">Shield</div>
+        <div class="cs-gesture">Open palm flat</div>
+      </div>
+    </div>
+    <div class="codex-spell" id="cLightning">
+      <span class="cs-icon">⚡</span>
+      <div class="cs-body">
+        <div class="cs-name">Lightning</div>
+        <div class="cs-gesture">Two fingers pointing</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Global spell projectile canvas -->
+<canvas id="spellCanvas"></canvas>
+<div id="impactFlash"></div>
+
+<!-- Title screen -->
+<div class="overlay" id="titleScreen">
+  <div class="ot">Wizard<br>Duel</div>
+  <div class="ot-sub">Cast spells with your hand — defeat the ancient sorcerer</div>
+  <div class="spell-grid">
+    <div class="spell-card">
+      <div class="sc-emoji">🔥</div>
+      <div class="sc-name">Fireball</div>
+      <div class="sc-desc">Closed fist thrust. High damage.</div>
+    </div>
+    <div class="spell-card">
+      <div class="sc-emoji">🛡</div>
+      <div class="sc-name">Shield</div>
+      <div class="sc-desc">Open palm. Blocks incoming spells.</div>
+    </div>
+    <div class="spell-card">
+      <div class="sc-emoji">⚡</div>
+      <div class="sc-name">Lightning</div>
+      <div class="sc-desc">Two fingers point. Fast but weak.</div>
+    </div>
+  </div>
+  <div id="loadBar"><div id="loadFill"></div></div>
+  <div id="loadMsg">Loading arcane engine…</div>
+  <button class="duel-btn hidden" id="startBtn" onclick="startDuel()">Begin the Duel</button>
+</div>
+
+<!-- Win screen -->
+<div class="overlay hidden" id="winScreen">
+  <div class="ow" id="winText">Victory!</div>
+  <div class="win-detail" id="winDetail"></div>
+  <button class="duel-btn" onclick="resetDuel()">Duel Again</button>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════════════════
+//  🧙 WIZARD DUEL
+//  MediaPipe Hands → gesture classifier → spells + AI opponent
+//  Arcane circle charge UI · particle projectiles
+// ═══════════════════════════════════════════════════════════════
+
+const HANDS_URL = 'https://cdn.jsdelivr.net/npm/@mediapipe/hands';
+
+// ── DOM ──
+const videoL   = document.getElementById('videoLeft');
+const circleL  = document.getElementById('circleLeft');
+const circleR  = document.getElementById('circleRight');
+const spellCV  = document.getElementById('spellCanvas');
+const sg       = spellCV.getContext('2d');
+const clCtx    = circleL.getContext('2d');
+const crCtx    = circleR.getContext('2d');
+
+// ── GAME STATE ──
+let HP = { left: 100, right: 100 };
+let shielded = { left: false, right: false };
+let gameActive = false;
+let mpReady = false;
+
+// Detected gesture for player
+let playerGesture = null;   // 'fireball' | 'shield' | 'lightning' | null
+let chargeTime    = 0;      // frames spent holding current gesture
+const CHARGE_FRAMES = 38;   // frames before spell fires
+
+// AI state
+let aiGesture   = null;
+let aiCharge    = 0;
+let aiCooldown  = 0;
+const AI_REACT_MIN = 55, AI_REACT_MAX = 120;
+
+// Spell projectiles in flight
+let projectiles = [];
+
+// Arcane circle segment state
+let leftSegments  = new Array(12).fill(0);  // 0–1 fill per segment
+let rightSegments = new Array(12).fill(0);
+
+// Animations / particles
+let particles = [];
+let impactTimer = 0;
+
+// Spell config
+const SPELLS = {
+  fireball:  { color:'#e84b1a', glow:'rgba(232,75,26,0.6)',  dmg:22, speed:6,  r:14, icon:'🔥', label:'Fireball' },
+  lightning: { color:'#e8f0ff', glow:'rgba(232,240,255,0.5)',dmg:12, speed:11, r:7,  icon:'⚡', label:'Lightning' },
+  shield:    { color:'#1a6fe8', glow:'rgba(26,111,232,0.5)', dmg:0,  speed:0,  r:0,  icon:'🛡', label:'Shield' },
+};
+
+const GESTURE_COLORS = {
+  fireball: '#e84b1a', shield: '#1a6fe8', lightning: '#e8f0ff', null: 'rgba(201,162,39,0.2)'
+};
+
+// ── RESIZE ──
+function resize(){
+  spellCV.width  = window.innerWidth;
+  spellCV.height = window.innerHeight;
+  [circleL, circleR].forEach(c=>{
+    c.width  = c.offsetWidth;
+    c.height = c.offsetHeight;
+  });
+}
+window.addEventListener('resize', resize);
+resize();
+
+// ═══════════════════════════════════════
+//  MEDIAPIPE HANDS
+// ═══════════════════════════════════════
+
+let handsInstance;
+
+function loadScript(src){
+  return new Promise((r,j)=>{
+    const s=document.createElement('script');s.src=src;s.onload=r;s.onerror=j;
+    document.head.appendChild(s);
+  });
+}
+function setProgress(p, msg){
+  document.getElementById('loadFill').style.width=p+'%';
+  document.getElementById('loadMsg').textContent=msg;
+}
+
+async function initHands(){
+  setProgress(10,'Summoning the arcane engine…');
+  await loadScript(`${HANDS_URL}/hands.js`);
+  setProgress(45,'Binding the hand tracking ritual…');
+
+  handsInstance = new Hands({ locateFile: f=>`${HANDS_URL}/${f}` });
+  handsInstance.setOptions({
+    maxNumHands: 1,
+    modelComplexity: 1,
+    minDetectionConfidence: 0.7,
+    minTrackingConfidence: 0.6,
+  });
+  handsInstance.onResults(onHandResults);
+  await handsInstance.initialize();
+
+  setProgress(75,'Opening the camera…');
+  try{
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video:{ facingMode:'user', width:{ideal:640}, height:{ideal:480} }, audio:false
+    });
+    videoL.srcObject = stream;
+    await new Promise(r => videoL.onloadedmetadata = r);
+    videoL.play();
+    pumpFrames();
+    mpReady = true;
+    setProgress(100,'The duel awaits…');
+  }catch(e){
+    setProgress(100,'No camera — using keyboard (F=fireball, S=shield, L=lightning)');
+    setupKeyboardFallback();
+  }
+
+  document.getElementById('startBtn').classList.remove('hidden');
+  document.getElementById('loadMsg').style.display='none';
+}
+
+async function pumpFrames(){
+  if(!gameActive){ requestAnimationFrame(pumpFrames); return; }
+  if(videoL.readyState >= 2){
+    // Mirror for natural gesture
+    const tmp = document.createElement('canvas');
+    tmp.width=videoL.videoWidth; tmp.height=videoL.videoHeight;
+    const tc = tmp.getContext('2d');
+    tc.save(); tc.scale(-1,1); tc.drawImage(videoL,-tmp.width,0); tc.restore();
+    await handsInstance.send({image:tmp});
+  }
+  requestAnimationFrame(pumpFrames);
+}
+
+// ═══════════════════════════════════════
+//  GESTURE CLASSIFIER
+// ═══════════════════════════════════════
+
+function dist2D(a,b){ return Math.hypot(a.x-b.x, a.y-b.y); }
+function fingerExtended(lm, tipIdx, pipIdx){
+  return lm[tipIdx].y < lm[pipIdx].y - 0.02;
+}
+function thumbExtended(lm){
+  return Math.abs(lm[4].x - lm[3].x) > 0.04;
+}
+
+function classifyGesture(lm){
+  const ext = {
+    index:  fingerExtended(lm,8,6),
+    middle: fingerExtended(lm,12,10),
+    ring:   fingerExtended(lm,16,14),
+    pinky:  fingerExtended(lm,20,18),
+    thumb:  thumbExtended(lm),
+  };
+
+  const extCount = [ext.index,ext.middle,ext.ring,ext.pinky].filter(Boolean).length;
+
+  // Shield: all 4 fingers + thumb extended (open palm)
+  if(ext.index && ext.middle && ext.ring && ext.pinky && ext.thumb)
+    return 'shield';
+
+  // Lightning: exactly index + middle extended (peace/point)
+  if(ext.index && ext.middle && !ext.ring && !ext.pinky)
+    return 'lightning';
+
+  // Fireball: all fingers curled (fist)
+  if(!ext.index && !ext.middle && !ext.ring && !ext.pinky)
+    return 'fireball';
+
+  return null;
+}
+
+function onHandResults(results){
+  clCtx.clearRect(0,0,circleL.width,circleL.height);
+  drawHandSkeleton(clCtx, results, circleL.width, circleL.height);
+
+  if(results.multiHandLandmarks && results.multiHandLandmarks.length){
+    const lm = results.multiHandLandmarks[0];
+    playerGesture = classifyGesture(lm);
+  }else{
+    playerGesture = null;
+    chargeTime = 0;
+  }
+}
+
+function drawHandSkeleton(ctx, results, W, H){
+  if(!results.multiHandLandmarks||!results.multiHandLandmarks.length) return;
+  const lm = results.multiHandLandmarks[0];
+  const col = GESTURE_COLORS[playerGesture] || GESTURE_COLORS[null];
+  const CONNECTIONS = [
+    [0,1],[1,2],[2,3],[3,4],
+    [0,5],[5,6],[6,7],[7,8],
+    [0,9],[9,10],[10,11],[11,12],
+    [0,13],[13,14],[14,15],[15,16],
+    [0,17],[17,18],[18,19],[19,20],
+    [5,9],[9,13],[13,17]
+  ];
+  ctx.strokeStyle = col+'aa'; ctx.lineWidth=2;
+  CONNECTIONS.forEach(([a,b])=>{
+    ctx.beginPath();
+    ctx.moveTo(lm[a].x*W, lm[a].y*H);
+    ctx.lineTo(lm[b].x*W, lm[b].y*H);
+    ctx.stroke();
+  });
+  ctx.fillStyle = col;
+  lm.forEach(p=>{
+    ctx.beginPath(); ctx.arc(p.x*W,p.y*H,3,0,Math.PI*2); ctx.fill();
+  });
+}
+
+// ═══════════════════════════════════════
+//  ARCANE CIRCLE — signature element
+// ═══════════════════════════════════════
+// 12 rune segments arranged in a circle.
+// Each segment lights up as charge accumulates.
+// On cast, segments "collapse" toward center and launch projectile.
+
+const RUNE_LABELS = ['ᚠ','ᚢ','ᚦ','ᚨ','ᚱ','ᚲ','ᚷ','ᚹ','ᚺ','ᚾ','ᛁ','ᛃ'];
+
+function drawArcaneCircle(ctx, W, H, segments, gesture, chargeRatio, wizard){
+  const cx=W/2, cy=H/2;
+  const R = Math.min(W,H)*0.35;
+  const innerR = R*0.6;
+
+  const col = GESTURE_COLORS[gesture] || 'rgba(201,162,39,.18)';
+  const baseAlpha = gesture ? 0.15 : 0.06;
+
+  ctx.clearRect(0,0,W,H);
+
+  // Outer glow ring when charging
+  if(chargeRatio > 0){
+    const gr = ctx.createRadialGradient(cx,cy,innerR,cx,cy,R+20);
+    gr.addColorStop(0, col.replace(')',','+chargeRatio*0.3+')')
+                        .replace('rgba','rgba')
+                        .replace('#','rgba(')
+    );
+    gr.addColorStop(1,'transparent');
+    ctx.fillStyle=col+'22';
+    ctx.beginPath();ctx.arc(cx,cy,R+16,0,Math.PI*2);ctx.fill();
+  }
+
+  // 12 segments
+  segments.forEach((fill, i)=>{
+    const startA = (i/12)*Math.PI*2 - Math.PI/2;
+    const endA   = ((i+1)/12)*Math.PI*2 - Math.PI/2;
+    const gap    = 0.06;
+
+    // Segment arc
+    ctx.beginPath();
+    ctx.arc(cx,cy,R,startA+gap,endA-gap);
+    ctx.arc(cx,cy,innerR,endA-gap,startA+gap,true);
+    ctx.closePath();
+
+    const segAlpha = baseAlpha + fill*(gesture==='fireball'?0.7:gesture==='shield'?0.5:0.6);
+    ctx.fillStyle = hexOrRgba(col, segAlpha);
+    ctx.fill();
+
+    if(fill > 0.5){
+      ctx.strokeStyle = col;
+      ctx.lineWidth=1;ctx.stroke();
+    }
+
+    // Rune label at segment midpoint
+    const midA = (startA+endA)/2;
+    const runeR = (R+innerR)/2;
+    const rx = cx+Math.cos(midA)*runeR;
+    const ry = cy+Math.sin(midA)*runeR;
+    ctx.font=`${11+fill*4}px serif`;
+    ctx.fillStyle=`rgba(201,162,39,${0.15+fill*0.6})`;
+    ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillText(RUNE_LABELS[i],rx,ry);
+  });
+
+  // Centre symbol
+  ctx.font=`600 ${22+chargeRatio*14}px Cinzel,serif`;
+  ctx.fillStyle=`rgba(201,162,39,${0.25+chargeRatio*0.65})`;
+  ctx.textAlign='center';ctx.textBaseline='middle';
+  const symb = gesture==='fireball'?'🔥':gesture==='shield'?'🛡':gesture==='lightning'?'⚡':'✦';
+  ctx.fillText(symb, cx,cy);
+
+  // Charge arc
+  if(chargeRatio>0){
+    ctx.beginPath();
+    ctx.arc(cx,cy,R+8,-Math.PI/2,-Math.PI/2+chargeRatio*Math.PI*2);
+    ctx.strokeStyle=col;ctx.lineWidth=3;ctx.lineCap='round';ctx.stroke();
+  }
+}
+
+function hexOrRgba(col, alpha){
+  if(col.startsWith('#')){
+    const r=parseInt(col.slice(1,3),16);
+    const g=parseInt(col.slice(3,5),16);
+    const b=parseInt(col.slice(5,7),16);
+    return `rgba(${r},${g},${b},${alpha})`;
+  }
+  // already rgba — replace last component
+  return col.replace(/[\d.]+\)$/,alpha+')');
+}
+
+// ═══════════════════════════════════════
+//  PROJECTILES & PARTICLES
+// ═══════════════════════════════════════
+
+class Projectile{
+  constructor(fromLeft, gesture){
+    const W=spellCV.width, H=spellCV.height;
+    this.W=W; this.H=H;
+    this.spell=SPELLS[gesture];
+    this.fromLeft=fromLeft;
+    this.x=fromLeft?W*0.28:W*0.72;
+    this.y=H/2+(Math.random()-0.5)*H*0.15;
+    this.vx=fromLeft?this.spell.speed:-this.spell.speed;
+    this.vy=(Math.random()-0.5)*1.2;
+    this.alive=true;
+    this.trail=[];
+    this.t=0;
+  }
+  update(){
+    this.trail.push({x:this.x,y:this.y});
+    if(this.trail.length>18)this.trail.shift();
+    this.x+=this.vx; this.y+=this.vy;
+    this.t++;
+    // Hit the other side
+    const hit=this.fromLeft?(this.x>this.W*0.5):(this.x<this.W*0.5);
+    if(hit){
+      this.alive=false;
+      onProjectileHit(this.fromLeft?'right':'left', this.spell, this.x, this.y);
+    }
+    if(this.x<0||this.x>this.W||this.y<0||this.y>this.H) this.alive=false;
+  }
+  draw(ctx){
+    if(this.spell.gesture==='shield')return;
+    // Trail
+    this.trail.forEach((p,i)=>{
+      const a=(i/this.trail.length)*0.5;
+      const r=this.spell.r*(i/this.trail.length)*0.7;
+      ctx.beginPath();ctx.arc(p.x,p.y,r,0,Math.PI*2);
+      ctx.fillStyle=hexOrRgba(this.spell.color,a);ctx.fill();
+    });
+    // Glow
+    const gr=ctx.createRadialGradient(this.x,this.y,0,this.x,this.y,this.spell.r*2.5);
+    gr.addColorStop(0,this.spell.color);
+    gr.addColorStop(0.4,hexOrRgba(this.spell.color,0.4));
+    gr.addColorStop(1,'transparent');
+    ctx.fillStyle=gr;
+    ctx.beginPath();ctx.arc(this.x,this.y,this.spell.r*2.5,0,Math.PI*2);ctx.fill();
+    // Core
+    ctx.beginPath();ctx.arc(this.x,this.y,this.spell.r,0,Math.PI*2);
+    ctx.fillStyle=this.spell.color;
+    ctx.shadowColor=this.spell.color;ctx.shadowBlur=18;
+    ctx.fill();ctx.shadowBlur=0;
+
+    // Lightning zigzag
+    if(this.spell===SPELLS.lightning){
+      ctx.strokeStyle='rgba(232,240,255,0.7)';ctx.lineWidth=1.5;
+      ctx.beginPath();
+      let px=this.x-this.vx*6;
+      ctx.moveTo(px,this.y);
+      for(let i=0;i<4;i++){
+        ctx.lineTo(px+this.vx*2+(Math.random()-0.5)*8, this.y+(Math.random()-0.5)*14);
+        px+=this.vx*2;
+      }
+      ctx.stroke();
+    }
+  }
+}
+
+class Particle{
+  constructor(x,y,col){
+    this.x=x;this.y=y;this.col=col;
+    const a=Math.random()*Math.PI*2;
+    const spd=2+Math.random()*6;
+    this.vx=Math.cos(a)*spd;
+    this.vy=Math.sin(a)*spd;
+    this.life=1;this.r=2+Math.random()*5;
+  }
+  update(){
+    this.x+=this.vx;this.y+=this.vy;
+    this.vy+=0.15;this.vx*=0.97;this.life-=0.032;
+  }
+  draw(ctx){
+    ctx.beginPath();ctx.arc(this.x,this.y,this.r*this.life,0,Math.PI*2);
+    ctx.fillStyle=hexOrRgba(this.col,this.life*0.8);ctx.fill();
+  }
+}
+
+function burst(x,y,col,n=22){
+  for(let i=0;i<n;i++) particles.push(new Particle(x,y,col));
+}
+
+// ═══════════════════════════════════════
+//  HIT RESOLUTION
+// ═══════════════════════════════════════
+
+function onProjectileHit(target, spell, x, y){
+  const isShielded = shielded[target];
+  burst(x, y, isShielded?SPELLS.shield.color:spell.color, isShielded?14:28);
+
+  if(!isShielded){
+    HP[target] = Math.max(0, HP[target]-spell.dmg);
+    updateHP();
+    flashImpact();
+    if(HP[target]<=0) endDuel(target==='right'?'You win!':'Malachar wins!');
+  }
+}
+
+function flashImpact(){
+  const el=document.getElementById('impactFlash');
+  el.style.opacity='1';
+  setTimeout(()=>el.style.opacity='0',180);
+}
+
+function updateHP(){
+  document.getElementById('hpLeft').style.width=HP.left+'%';
+  document.getElementById('hpRight').style.width=HP.right+'%';
+  document.getElementById('hpLeft').style.background=
+    HP.left>50?'linear-gradient(90deg,#e84b1a,#c9a227)':
+    HP.left>25?'linear-gradient(90deg,#c9a227,#e84b1a)':'#e84b1a';
+  document.getElementById('hpRight').style.background=
+    HP.right>50?'linear-gradient(90deg,#7c3aed,#1a6fe8)':
+    HP.right>25?'linear-gradient(90deg,#1a6fe8,#e84b1a)':'#e84b1a';
+}
+
+// ═══════════════════════════════════════
+//  AI OPPONENT
+// ═══════════════════════════════════════
+const AI_GESTURES = ['fireball','fireball','lightning','shield','fireball','lightning'];
+let aiIdx=0;
+
+function aiTick(){
+  if(!gameActive)return;
+  aiCooldown--;
+  if(aiCooldown<=0){
+    // Pick a gesture (slightly smart: shield if player is charging fireball)
+    if(playerGesture==='fireball'&&chargeTime>CHARGE_FRAMES*0.6&&Math.random()<0.4){
+      aiGesture='shield';
+    }else{
+      aiGesture=AI_GESTURES[aiIdx%AI_GESTURES.length];
+      aiIdx++;
+    }
+    aiCooldown=AI_REACT_MIN+Math.floor(Math.random()*(AI_REACT_MAX-AI_REACT_MIN));
+    aiCharge=0;
+  }
+  aiCharge++;
+  if(aiCharge>=CHARGE_FRAMES){
+    if(aiGesture&&aiGesture!=='shield'){
+      castSpell('right', aiGesture);
+    }
+    shielded.right = aiGesture==='shield';
+    aiCharge=0;
+    aiGesture=null;
+    aiCooldown=AI_REACT_MIN+Math.floor(Math.random()*(AI_REACT_MAX-AI_REACT_MIN))*0.7;
+  }
+  // Update badge
+  document.getElementById('badgeRight').textContent =
+    aiGesture?`${SPELLS[aiGesture]?.icon||'?'} ${SPELLS[aiGesture]?.label||''}` : '…';
+  document.getElementById('badgeRight').className =
+    aiGesture?'gesture-badge active':'gesture-badge';
+}
+
+// Update AI arcane circle
+function updateAICircle(){
+  const ratio=aiGesture?(aiCharge/CHARGE_FRAMES):0;
+  for(let i=0;i<12;i++){
+    const threshold=i/12;
+    rightSegments[i]=Math.max(0,Math.min(1,(ratio-threshold)*12));
+  }
+  drawArcaneCircle(crCtx,circleR.width,circleR.height,rightSegments,aiGesture,ratio,'right');
+}
+
+// ═══════════════════════════════════════
+//  PLAYER SPELL CASTING
+// ═══════════════════════════════════════
+
+function castSpell(side, gesture){
+  if(!SPELLS[gesture]||SPELLS[gesture].dmg===0)return;
+  projectiles.push(new Projectile(side==='left', gesture));
+  burst(
+    side==='left'?spellCV.width*0.28:spellCV.width*0.72,
+    spellCV.height/2,
+    SPELLS[gesture].color, 10
+  );
+}
+
+let prevPlayerGesture = null;
+let shieldTimer = 0;
+
+function playerTick(){
+  if(!gameActive)return;
+  if(playerGesture===prevPlayerGesture && playerGesture){
+    chargeTime++;
+  }else{
+    chargeTime=1;
+  }
+  prevPlayerGesture=playerGesture;
+
+  // Shield stays active while holding
+  shielded.left = playerGesture==='shield';
+
+  // Fire when fully charged
+  if(chargeTime===CHARGE_FRAMES){
+    if(playerGesture&&playerGesture!=='shield'){
+      castSpell('left', playerGesture);
+    }
+    chargeTime=0;
+  }
+
+  // Update codex highlight
+  ['fireball','shield','lightning'].forEach(s=>{
+    document.getElementById('c'+s.charAt(0).toUpperCase()+s.slice(1))
+      .classList.toggle('active-spell',playerGesture===s);
+  });
+
+  // Badge
+  const badge=document.getElementById('badgeLeft');
+  if(playerGesture){
+    badge.textContent=`${SPELLS[playerGesture].icon} ${SPELLS[playerGesture].label}`;
+    badge.className='gesture-badge active';
+  }else{
+    badge.textContent='raise your hand';
+    badge.className='gesture-badge';
+  }
+
+  // Player arcane circle
+  const ratio=playerGesture?chargeTime/CHARGE_FRAMES:0;
+  for(let i=0;i<12;i++){
+    const threshold=i/12;
+    leftSegments[i]=Math.max(0,Math.min(1,(ratio-threshold)*12));
+  }
+  drawArcaneCircle(clCtx,circleL.width,circleL.height,leftSegments,playerGesture,ratio,'left');
+}
+
+// ═══════════════════════════════════════
+//  MAIN LOOP
+// ═══════════════════════════════════════
+
+let lastT=0;
+function loop(ts){
+  const dt=(ts-lastT)/1000;lastT=ts;
+
+  if(gameActive){
+    playerTick();
+    aiTick();
+    updateAICircle();
+  }
+
+  // Draw projectiles + particles on spell canvas
+  sg.clearRect(0,0,spellCV.width,spellCV.height);
+
+  particles=particles.filter(p=>{p.update();return p.life>0;});
+  particles.forEach(p=>p.draw(sg));
+
+  projectiles=projectiles.filter(p=>{p.update();return p.alive;});
+  projectiles.forEach(p=>p.draw(sg));
+
+  requestAnimationFrame(loop);
+}
+
+// ═══════════════════════════════════════
+//  KEYBOARD FALLBACK
+// ═══════════════════════════════════════
+
+function setupKeyboardFallback(){
+  const KEY_MAP={f:'fireball',s:'shield',l:'lightning'};
+  document.addEventListener('keydown',e=>{
+    const g=KEY_MAP[e.key.toLowerCase()];
+    if(g&&gameActive){ playerGesture=g; }
+  });
+  document.addEventListener('keyup',e=>{
+    const g=KEY_MAP[e.key.toLowerCase()];
+    if(g&&playerGesture===g){ playerGesture=null; chargeTime=0; }
+  });
+}
+
+// ═══════════════════════════════════════
+//  DUEL CONTROL
+// ═══════════════════════════════════════
+
+function startDuel(){
+  document.getElementById('titleScreen').classList.add('hidden');
+  gameActive=true;
+  HP={left:100,right:100};
+  shielded={left:false,right:false};
+  projectiles=[];particles=[];
+  chargeTime=0;aiCharge=0;aiCooldown=80;
+  aiGesture=null;playerGesture=null;
+  updateHP();
+}
+window.startDuel=startDuel;
+
+function endDuel(result){
+  gameActive=false;
+  document.getElementById('winText').textContent=
+    result.includes('You')?'Victory!':'Defeated…';
+  document.getElementById('winDetail').textContent=
+    result.includes('You')
+      ? 'The ancient sorcerer falls. Your magic prevails.'
+      : 'Malachar laughs as you collapse. Train harder.';
+  document.getElementById('winScreen').classList.remove('hidden');
+}
+
+function resetDuel(){
+  document.getElementById('winScreen').classList.add('hidden');
+  startDuel();
+}
+window.resetDuel=resetDuel;
+
+// ═══════════════════════════════════════
+//  BOOT
+// ═══════════════════════════════════════
+
+async function boot(){
+  setupKeyboardFallback();
+  requestAnimationFrame(loop);
+  try{
+    await initHands();
+  }catch(e){
+    setProgress(100,'Gesture detection failed — using keyboard only (F/S/L)');
+    document.getElementById('startBtn').classList.remove('hidden');
+    document.getElementById('loadMsg').style.display='none';
+  }
+}
+boot();
+</script>
+</body>
+</html>
